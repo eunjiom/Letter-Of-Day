@@ -1,0 +1,17 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+
+# 에디터·도구
+.idea/
+.vscode/
+*.iml
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 로그
+*.log
