@@ -1,17 +1,16 @@
--- 날의 편지 DB 생성 스크립트 (MySQL 8.4)
+-- 날의 편지 테이블 생성 SQL (MySQL 8.4)
+-- 어느 DB에 만들지는 실행하는 쪽이 정함. 이 파일에는 테이블만 둠.
+--   진짜 DB: CREATE DATABASE IF NOT EXISTS day_letter CHARACTER SET utf8mb4; USE day_letter; 후 이 파일 실행
+--   테스트 DB: 테스트가 day_letter_test에 자동으로 실행
 -- 여러 번 실행해도 기존 테이블과 데이터는 그대로 남아요.
 
-CREATE DATABASE IF NOT EXISTS day_letter CHARACTER SET utf8mb4;
-USE day_letter;
-
--- 회원
+-- 회원 (소셜 로그인만 사용)
 CREATE TABLE IF NOT EXISTS users (
-  id               BIGINT AUTO_INCREMENT PRIMARY KEY,
-  email            VARCHAR(255) UNIQUE,            -- 카카오는 이메일이 없을 수 있음
-  password_hash    VARCHAR(100),                   -- 소셜 로그인은 비어 있음
-  nickname         VARCHAR(30) NOT NULL,
-  birth_date       DATE NOT NULL,
-  coin_balance     INT NOT NULL DEFAULT 0,
+  id                    BIGINT AUTO_INCREMENT PRIMARY KEY,
+  email                 VARCHAR(255),                   -- 소셜이 주면 저장. 소셜 계정마다 따로 가입이라 중복 가능
+  birth_date            DATE NOT NULL,
+  birth_date_changed_at DATETIME,                       -- 생년월일 마지막 수정 시각 (1년에 1번)
+  coin_balance          INT NOT NULL DEFAULT 0,
   ad_free          BOOLEAN NOT NULL DEFAULT FALSE, -- 광고 제거 구매 여부
   diary_alarm_time TIME,                           -- 일기 알림 시간
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -19,20 +18,31 @@ CREATE TABLE IF NOT EXISTS users (
   CHECK (coin_balance >= 0)
 );
 
--- 구글·카카오 연결
+-- 구글·카카오·애플 연결
 CREATE TABLE IF NOT EXISTS social_accounts (
   id           BIGINT AUTO_INCREMENT PRIMARY KEY,
   user_id      BIGINT NOT NULL,
-  provider     VARCHAR(10) NOT NULL,               -- GOOGLE, KAKAO
+  provider     VARCHAR(10) NOT NULL,               -- GOOGLE, KAKAO, APPLE
   provider_uid VARCHAR(255) NOT NULL,
   UNIQUE (provider, provider_uid),
+  CHECK (provider IN ('GOOGLE', 'KAKAO', 'APPLE')),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- 알림 보낼 폰
+-- 로그인 유지 토큰 (계정당 1개 = 한 기기만 로그인)
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id    BIGINT NOT NULL UNIQUE,
+  token_hash CHAR(64) NOT NULL UNIQUE,              -- SHA-256 해시 (원문은 저장 안 함)
+  expires_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 알림 보낼 폰 (계정당 1개)
 CREATE TABLE IF NOT EXISTS device_tokens (
   id      BIGINT AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL UNIQUE,
   token   VARCHAR(512) NOT NULL UNIQUE,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -145,5 +155,3 @@ CREATE TABLE IF NOT EXISTS user_themes (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (theme_id) REFERENCES themes(id)
 );
-
-SHOW TABLES;
