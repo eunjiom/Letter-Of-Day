@@ -8,6 +8,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -43,7 +46,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	/** 서비스 규칙 위반 */
 	@ExceptionHandler(BusinessException.class)
 	public ResponseEntity<ProblemDetail> handleBusiness(BusinessException e, HttpServletRequest request) {
-		ErrorCode errorCode = e.getErrorCode();
+		ProblemDetail problem = toProblem(e.getErrorCode(), request.getRequestURI());
+		e.getProperties().forEach(problem::setProperty);
+		return ResponseEntity.status(e.getErrorCode().getStatus()).body(problem);
+	}
+
+	/** 로그인 안 됨 / 토큰 문제 (SecurityConfig에서 넘어옴) */
+	@ExceptionHandler(AuthenticationException.class)
+	public ResponseEntity<ProblemDetail> handleAuthentication(AuthenticationException e, HttpServletRequest request) {
+		ErrorCode errorCode = authErrorCodeOf(e);
+		return ResponseEntity.status(errorCode.getStatus()).body(toProblem(errorCode, request.getRequestURI()));
+	}
+
+	/** 로그인은 했지만 권한 없음 */
+	@ExceptionHandler(AccessDeniedException.class)
+	public ResponseEntity<ProblemDetail> handleAccessDenied(AccessDeniedException e, HttpServletRequest request) {
+		ErrorCode errorCode = ErrorCode.FORBIDDEN;
 		return ResponseEntity.status(errorCode.getStatus()).body(toProblem(errorCode, request.getRequestURI()));
 	}
 
@@ -82,6 +100,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			}
 		}
 		return response;
+	}
+
+	/** 토큰 없음 → UNAUTHORIZED, 기간 지남 → EXPIRED_TOKEN, 그 외 잘못된 토큰 → INVALID_TOKEN */
+	private ErrorCode authErrorCodeOf(AuthenticationException e) {
+		if (!(e instanceof InvalidBearerTokenException)) {
+			return ErrorCode.UNAUTHORIZED;
+		}
+		String message = e.getMessage();
+		if (message != null && message.toLowerCase().contains("expired")) {
+			return ErrorCode.EXPIRED_TOKEN;
+		}
+		return ErrorCode.INVALID_TOKEN;
 	}
 
 	private ProblemDetail toProblem(ErrorCode errorCode, String path) {
